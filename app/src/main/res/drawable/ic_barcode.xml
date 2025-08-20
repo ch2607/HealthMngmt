@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+  <!-- 條碼 -->
+  <path
+      android:fillColor="@android:color/black"
+      android:pathData="M3,4h1v16H3zM6,4h2v16H6zM10,4h1v16h-1zM13,4h3v16h-3zM18,4h1v16h-1zM21,4h1v16h-1z"/>
+
+  <!-- 紅色掃描線 -->
+  <path
+      android:fillColor="#D32F2F"
+      android:pathData="M2,12h20v1H2z"/>
+</vector>
