@@ -1,6 +1,6 @@
 package com.example.HealthMngmt
 
-
+import java.io.Serializable
 
 
 // 確保所有相關資料類別都實現 Serializable
@@ -30,3 +30,5 @@ data class ApiResponse(
     val product: Product?
 )
 
+data class IngredientInfo(val name: String, val reason: String)
+data class BadIngredient(val name: String, val reason: String)

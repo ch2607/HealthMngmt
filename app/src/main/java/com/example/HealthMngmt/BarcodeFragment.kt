@@ -1,6 +1,7 @@
 package com.example.HealthMngmt
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Matrix
 import android.graphics.Rect
@@ -29,6 +30,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import kotlinx.coroutines.launch
 import okhttp3.*
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.ExecutorService
@@ -52,11 +54,16 @@ class BarcodeFragment : Fragment() {
     private var scannedBarcode: String? = null
     var unkownStr = "No information about this product can be found, Please see the information attached to the product\""
     var chinesestr = "\n請參考 產品公司 貼在 瓶子上 或者 盒子上 有 這些 資料 請參考 "
+
+    private var goodList: List<String> = emptyList()
+    private var badList: List<BadIngredient> = emptyList()
+
+
     companion object {
         private const val TAG = "BarcodeFragment"
         private const val REQUEST_CODE_PERMISSIONS = 10
         private val REQUIRED_PERMISSIONS = arrayOf(Manifest.permission.CAMERA)
-        private const val USDA_API_KEY = "YOUR_USDA_API_KEY"
+        private const val USDA_API_KEY = "swAdjJY1aQf5cAVjFEt7FzWyNEA7eatD4rZjnLy"
     }
 
     override fun onCreateView(
@@ -78,7 +85,11 @@ class BarcodeFragment : Fragment() {
         cameraExecutor = Executors.newSingleThreadExecutor()
         cameraContainer.visibility = View.VISIBLE
         resultText.text = "📷 正在檢查相機權限..."
+        val goodList = loadIngredientsFromAssets(requireContext(), "good_ingredients.json", "good_ingredients")
+        val badList = loadIngredientsFromAssets(requireContext(), "bad_ingredients.json", "bad_ingredients")
 
+        Log.d("BarcodeFragment", "Good list size: ${goodList.size}")
+        Log.d("BarcodeFragment", "Bad list size: ${badList.size}")
         if (allPermissionsGranted()) {
             previewView.post { startCamera() }
         } else {
@@ -220,12 +231,13 @@ class BarcodeFragment : Fragment() {
     }
 
     private fun fetchUSDAProductInfo(barcode: String) {
+
         val url = "https://api.nal.usda.gov/fdc/v1/foods/search?query=$barcode&api_key=$USDA_API_KEY"
         val request = Request.Builder().url(url).build()
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 Log.e(TAG, "USDA API 錯誤", e)
-                queryOpenFoodFacts(barcode)
+                fetchOpenFoodFacts(barcode, "")
             }
 
             override fun onResponse(call: Call, response: Response) {
@@ -233,62 +245,26 @@ class BarcodeFragment : Fragment() {
                 if (response.isSuccessful && jsonData != null) {
                     val json = JSONObject(jsonData)
                     val foods = json.optJSONArray("foods")
-                    if (foods != null && foods.length() > 0) {
+                    val ingredientsUSDA = if (foods != null && foods.length() > 0) {
                         val firstFood = foods.getJSONObject(0)
-                        val description = firstFood.optString("description", "未知產品")
-                        val brandOwner = firstFood.optString("brandOwner", "未知品牌")
-                        val ingredients = firstFood.optString("ingredients", "無成分資料")
-                        val nutrients = firstFood.optJSONArray("foodNutrients")
-                        val imageUrl = firstFood.optString("labelNutrientImage", "")
-                            .takeIf { it.isNotBlank() } ?: firstFood.optString("image_url", "")
-                            .takeIf { it.isNotBlank() } ?: null
-                        val nutrition = StringBuilder()
-                        nutrients?.let {
-                            for (i in 0 until it.length()) {
-                                val n = it.getJSONObject(i)
-                                val nutrientName = n.optString("nutrientName", "")
-                                val value = n.optDouble("value", 0.0)
-                                val unit = n.optString("unitName", "")
-                                nutrition.append("$nutrientName: $value $unit\n")
-                            }
-                        }
-
-                        val resultString = """
-                            📦 產品名稱: $description
-                            🏷️ Brand: $brandOwner
-                            🧾 INGREDIENTS: $ingredients
-                        """.trimIndent()
-
-                        saveHistoryItem(
-                            barcode,
-                            description,
-                            brandOwner,
-                            ingredients,
-                            nutrition.toString(),
-                            imageUrl
-                        )
-
-                        showResultBottomSheet(
-                            resultString + "\n\nNutrition Facts:\n\n" + nutrition.toString(),
-                            imageUrl
-                        )
-                    } else {
-                        queryOpenFoodFacts(barcode)
-                    }
+                        firstFood.optString("ingredients", "")
+                    } else ""
+                    fetchOpenFoodFacts(barcode, ingredientsUSDA)
                 } else {
-                    queryOpenFoodFacts(barcode)
+                    fetchOpenFoodFacts(barcode, "")
                 }
             }
-        })
+
+    })
     }
 
-    private fun queryOpenFoodFacts(barcode: String) {
+    private fun fetchOpenFoodFacts(barcode: String, usdaIngredients: String) {
         val url = "https://world.openfoodfacts.org/api/v2/product/$barcode.json"
         val request = Request.Builder().url(url).build()
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                Log.e(TAG, "Open Food Facts API 錯誤或網絡問題", e)
-                showResultBottomSheet("所有API查詢失敗，找不到產品資料。", null)
+                Log.e(TAG, "OpenFoodFacts API 錯誤", e)
+                showResultBottomSheet("❌ 查詢失敗", null)
             }
 
             override fun onResponse(call: Call, response: Response) {
@@ -300,88 +276,138 @@ class BarcodeFragment : Fragment() {
                         val product = json.getJSONObject("product")
                         val name = product.optString("product_name", "未知產品")
                         val brand = product.optString("brands", "未知品牌")
-                        val ingredientsText = product.optString("ingredients_text", "無成分資料")
+                        val ingredientsTextOFF = product.optString("ingredients_text", "")
                         val imageUrl = product.optJSONObject("image_front")?.optString("small")
                             ?: product.optString("image_url", null)
 
                         val nutriments = product.optJSONObject("nutriments")
-                        val calories = nutriments?.optDouble("energy-kcal_100g", 0.0)
-                        val protein = nutriments?.optDouble("proteins_100g", 0.0)
-                        val fat = nutriments?.optDouble("fat_100g", 0.0)
-                        val carbs = nutriments?.optDouble("carbohydrates_100g", 0.0)
+                        val calories = nutriments?.optDouble("energy-kcal_100g", 0.0) ?: 0.0
+                        val protein = nutriments?.optDouble("proteins_100g", 0.0) ?: 0.0
+                        val fat = nutriments?.optDouble("fat_100g", 0.0) ?: 0.0
+                        val carbs = nutriments?.optDouble("carbohydrates_100g", 0.0) ?: 0.0
                         val fiber = nutriments?.optDouble("fiber_100g", 0.0) ?: 0.0
                         val sugar = nutriments?.optDouble("sugars_100g", 0.0) ?: 0.0
                         val salt = nutriments?.optDouble("salt_100g", 0.0) ?: 0.0
-                    //    val calories = nutriments?.optDouble("energy-kcal_100g", -1.0)
-                    //    val fat = nutriments?.optDouble("fat_100g", -1.0)
                         val cholesterol = nutriments?.optDouble("cholesterol_100g", -1.0)
-                     //   val carbs = nutriments?.optDouble("carbohydrates_100g", -1.0)
-                     //   val fiber = nutriments?.optDouble("fiber_100g", -1.0)
-                    //    val sugar = nutriments?.optDouble("sugars_100g", -1.0)
-                        val proteins = nutriments?.optDouble("proteins_100g", -1.0)
-                        val sodium = nutriments?.optDouble("sodium_100g", -1.0) // 鈉通常以mg為單位，但API可能以g為單位
-
-
 
                         val servingSize = product.optString("serving_size", "100 g").toLowerCase()
                         val servingSizeValue = servingSize.substringBefore(" ").toDoubleOrNull() ?: 100.0
                         val servingSizeUnit = servingSize.substringAfter(" ").trim()
-                        val servingSizeInG = servingSize.replace("g", "").trim().toDoubleOrNull() ?: 32.0 // 預設值為32g，與你的產品相符
+                        val servingSizeInG = servingSize.replace("g", "").trim().toDoubleOrNull() ?: 32.0
                         val perServingCalories = calculatePerServing(calories, servingSizeInG)
                         val perServingFat = calculatePerServing(fat, servingSizeInG)
-                        val perServingCholesterol = calculatePerServing(cholesterol, servingSizeInG)?.times(1000) // 膽固醇通常以毫克(mg)為單位
+                        val perServingCholesterol = calculatePerServing(cholesterol, servingSizeInG)?.times(1000)
                         val perServingCarbs = calculatePerServing(carbs, servingSizeInG)
                         val perServingFiber = calculatePerServing(fiber, servingSizeInG)
                         val perServingSugar = calculatePerServing(sugar, servingSizeInG)
-                        val perServingProteins = calculatePerServing(proteins, servingSizeInG)
-                        val perServingSodium = calculatePerServing(sodium, servingSizeInG)?.times(1000) // 鈉通常以毫克(mg)為單位
-                        val sb = StringBuilder()
-                        sb.append("📦 產品名稱: $name\n🏷️ 品牌: $brand\n\n")
+                        val perServingProteins = calculatePerServing(protein, servingSizeInG)
+                        val perServingSodium = calculatePerServing(salt, servingSizeInG)?.times(1000)
 
-                        sb.append("📊 營養成分 (每份 $servingSizeInG g):\n")
+                        // ------------------- BAD INGREDIENT PROCESS -------------------
+                        // 載入 bad_ingredients.json
+                        val badList = loadBadIngredientsFromAssets(requireContext(), "bad_ingredients.json")
 
-                        if (perServingCalories != null && perServingCalories >= 0) sb.append("🔥 熱量: $perServingCalories kcal\n")
-                        if (perServingFat != null && perServingFat >= 0) sb.append("🥑 總脂肪: $perServingFat g\n")
-                        if (perServingCholesterol != null && perServingCholesterol >= 0) sb.append("🫀 膽固醇: $perServingCholesterol mg\n")
-                        if (perServingCarbs != null && perServingCarbs >= 0) sb.append("🍚 碳水化合物: $perServingCarbs g\n")
-                        if (perServingFiber != null && perServingFiber >= 0) sb.append("🌾 膳食纖維: $perServingFiber g\n")
-                        if (perServingSugar != null && perServingSugar >= 0) sb.append("🍬 糖: $perServingSugar g\n")
-                        if (perServingProteins != null && perServingProteins >= 0) sb.append("💪 蛋白質: $perServingProteins g\n")
-                        if (perServingSodium != null && perServingSodium >= 0) sb.append("🧂 鈉: $perServingSodium mg\n")
+                        // 合併 ingredients
+                        val rawIngredients = usdaIngredients + "," + ingredientsTextOFF
 
-                        val nutrition = """
-                            Calories: $perServingCalories
-                            Total Fat: $perServingFat
-                            Cholesterol: $perServingCholesterol
-                            Sodium: $perServingSodium
-                            Total Carbohydrate: $perServingCarbs
-                            Fiber: $perServingFiber
-                            Sugar: $perServingSugar
-                            Protein: $perServingProteins
-                            
-                            
-                        """.trimIndent()
-                        saveHistoryItem(barcode, name, brand, ingredientsText, nutrition, imageUrl)
+                        // 移除不必要 keyword
+                        val keywordsToRemove = listOf("salt")
+                        val allIngredients = rawIngredients.split(",", ";")
+                            .map { it.trim().lowercase() }
+                            .filter { it.isNotEmpty() }
+                            .map { ingredient ->
+                                var clean = ingredient
+                                for (kw in keywordsToRemove) {
+                                    clean = clean.replace(kw.lowercase(), "").trim()
+                                }
+                                clean
+                            }
+                            .filter { it.isNotEmpty() }
 
-                        val resultString = """
-                            📦 產品名稱: $name
-                            🏷️ Brand: $brand
-                            🧾 INGREDIENTS: $ingredientsText
-                        """.trimIndent()
+                        // 偵測 bad ingredient
+                        val detectedBadIngredients = allIngredients.mapNotNull { ing ->
+                            badList.find { badItem ->
+                                ing.contains(badItem.name.lowercase())
+                            }
+                        }
 
-                        showResultBottomSheet(resultString + "\n\nNutrition Facts:\n" + nutrition, imageUrl)
+                        val badIngredientsText = if (detectedBadIngredients.isNotEmpty()) {
+                            detectedBadIngredients.joinToString("\n") { bad ->
+                                "❌ ${bad.name}: ${bad.reason}"
+                            }
+                        } else {
+                            ""
+                        }
+
+                        // ------------------- RESULT TEXT -------------------
+                        val nutritionText = """
+                         Calories: $perServingCalories
+                         Total Fat: $perServingFat
+                         Cholesterol: $perServingCholesterol
+                         Sodium: $perServingSodium
+                         Total Carbohydrate: $perServingCarbs
+                         Fiber: $perServingFiber
+                         Sugar: $perServingSugar
+                         Protein: $perServingProteins
+                    """.trimIndent()
+
+                        val resultText = """
+                        Name: $name
+                        Brand: $brand
+                        Ingredients: ${allIngredients.joinToString(", ")}
+
+                        $badIngredientsText
+
+                        Nutrition Facts: $nutritionText
+                    """.trimIndent()
+
+                        // ------------------- SAVE & DISPLAY -------------------
+                        saveHistoryItem(
+                            barcode, name, brand, allIngredients.joinToString(","),
+                            nutritionText, imageUrl
+                        )
+                        showResultBottomSheet(resultText, imageUrl)
+                        // -------------------------------------------------------
                     } else {
-                        showResultBottomSheet("❌ 找不到產品資料。", null)
+                        showResultBottomSheet("❌ 查無產品資料", null)
                     }
                 } else {
-                    val code = getCountryFromBarcode(barcode)
-                    val label = "                             " +   code + "\n\n" + unkownStr + chinesestr
-
-                    showResultBottomSheet(label, null)
-
+                    showResultBottomSheet("❌ 查詢失敗", null)
                 }
             }
         })
+    }
+    fun loadBadIngredientsFromAssets(context: Context, fileName: String): List<BadIngredient> {
+        val jsonString = context.assets.open(fileName).bufferedReader().use { it.readText() }
+        val jsonObject = JSONObject(jsonString)
+        val jsonArray = jsonObject.getJSONArray("bad_ingredients")
+
+        val badIngredients = mutableListOf<BadIngredient>()
+        for (i in 0 until jsonArray.length()) {
+            val obj = jsonArray.getJSONObject(i)
+            badIngredients.add(BadIngredient(
+                name = obj.getString("name"),
+                reason = obj.getString("reason")
+            ))
+        }
+        return badIngredients
+    }
+    fun loadIngredientsFromAssets(context: Context, fileName: String, key: String): List<IngredientInfo> {
+        return try {
+            val json = context.assets.open(fileName).bufferedReader().use { it.readText() }
+            val jsonObject = JSONObject(json)
+            val jsonArray = jsonObject.getJSONArray(key)
+            List(jsonArray.length()) { index ->
+                val obj = jsonArray.getJSONObject(index)
+                IngredientInfo(
+                    name = obj.getString("name").lowercase(),
+                    reason = obj.getString("reason")
+                )
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyList()
+        }
     }
 
     private fun saveHistoryItem(
@@ -407,6 +433,7 @@ class BarcodeFragment : Fragment() {
 
     private fun showResultBottomSheet(content: String, imageUrl: String?) {
         requireActivity().runOnUiThread {
+          //  Log.d("DEBUG", "Before pass imageUrl = $imageUrl") // 在 BarcodeFragment showResultBottomSheet
             val sheet = ResultBottomSheetFragment.newInstance(content, imageUrl)
             sheet.show(parentFragmentManager, "barcodeSheet")
         }

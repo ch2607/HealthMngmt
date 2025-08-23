@@ -1,18 +1,19 @@
-<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="16dp"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
     <EditText
-        android:id="@+id/inputFood"
+        android:id="@+id/etQuery"
+        android:hint="輸入食物名稱"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"/>
+
+    <Button
+        android:id="@+id/btnSearch"
+        android:text="查詢"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Enter food name"/>
-    <Button
-        android:id="@+id/searchBtn"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Search"
         android:layout_marginTop="8dp"/>
 </LinearLayout>

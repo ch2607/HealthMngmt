@@ -21,4 +21,5 @@ interface HistoryDao {
 
     @Query("SELECT * FROM history ORDER BY id DESC")
     suspend fun getAll(): List<HistoryItem>
+
 }

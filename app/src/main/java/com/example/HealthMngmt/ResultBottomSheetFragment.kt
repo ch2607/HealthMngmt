@@ -15,94 +15,73 @@ import com.squareup.picasso.Picasso
 
 class ResultBottomSheetFragment : BottomSheetDialogFragment() {
 
-    private lateinit var bottomSheetText: TextView
-    private lateinit var bottomSheetImage: ImageView
-
-    companion object {
-        private const val ARG_CONTENT = "content"
-        private const val ARG_IMAGE_URL = "image_url"
-
-        fun newInstance(content: String, imageUrl: String?): ResultBottomSheetFragment {
-            val fragment = ResultBottomSheetFragment()
-            val args = Bundle()
-            args.putString(ARG_CONTENT, content)
-            args.putString(ARG_IMAGE_URL, imageUrl)
-            fragment.arguments = args
-            return fragment
-        }
-    }
+    private lateinit var imageView: ImageView
+    private lateinit var contentTextView: TextView
 
     override fun onCreateView(
-        inflater: LayoutInflater, container: ViewGroup?,
+        inflater: LayoutInflater,
+        container: ViewGroup?,
         savedInstanceState: Bundle?
-    ): View {
+    ): View? {
         return inflater.inflate(R.layout.fragment_result_bottom_sheet, container, false)
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        bottomSheetText = view.findViewById(R.id.bottomSheetText)
-        bottomSheetImage = view.findViewById(R.id.bottomSheetImage)
+        imageView = view.findViewById(R.id.imageView)
+        contentTextView = view.findViewById(R.id.contentTextView)
 
-        val content = arguments?.getString(ARG_CONTENT) ?: ""
-        val imageUrl = arguments?.getString(ARG_IMAGE_URL)
+        val content = arguments?.getString("content") ?: ""
+        val imageUrl = arguments?.getString("imageUrl")
 
-        // 高亮 ingredients
-        bottomSheetText.text = highlightIngredients(content)
+        // 顯示成分與營養資訊 + 高亮
+        contentTextView.text = highlightIngredients(content)
 
         // 顯示圖片
         if (!imageUrl.isNullOrEmpty()) {
-            bottomSheetImage.visibility = View.VISIBLE
+            imageView.visibility = View.VISIBLE
             Picasso.get()
                 .load(imageUrl)
-                .placeholder(android.R.color.darker_gray)
-                .error(android.R.color.darker_gray)
-                .into(bottomSheetImage)
+                .placeholder(R.drawable.ic_placeholder)
+                .error(R.drawable.ic_placeholder)
+                .fit()
+                .centerCrop()
+                .into(imageView)
         } else {
-            bottomSheetImage.visibility = View.GONE
+            imageView.visibility = View.GONE
         }
     }
 
-    private fun highlightIngredients(ingredients: String): SpannableString {
-        val spannable = SpannableString(ingredients)
-        val lowerIngredients = ingredients.lowercase()
+    /**
+     * 高亮特定關鍵字 (例如 Coconut, Organic)
+     */
+    private fun highlightIngredients(text: String): SpannableString {
+        val spannable = SpannableString(text)
+        val keywords = listOf("coconut", "organic") // 可自行擴充
 
-        // 關鍵字對應顏色
-        val keywords = mapOf(
-            "sugar" to Color.BLACK,
-            "sucrose" to Color.BLACK,
-            "fructose" to Color.BLACK,
-            "oil" to Color.BLACK,
-            "egg" to Color.BLACK,
-            "organic" to Color.BLACK
-        )
-
-        // 使用空格、逗號、分號分隔詞組
-        val regex = Regex("[,;]+")
-        val segments = ingredients.split(regex)
-
-        for (segment in segments) {
-            val trimmedSegment = segment.trim()
-            val lowerSegment = trimmedSegment.lowercase()
-            for ((key, color) in keywords) {
-                if (lowerSegment.contains(key)) {
-                    val start = ingredients.indexOf(trimmedSegment)
-                    if (start >= 0) {
-                        spannable.setSpan(
-                            ForegroundColorSpan(color),
-                            start,
-                            start + trimmedSegment.length,
-                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-                        )
-                    }
-                    break // 一個片段只染一種顏色
-                }
+        for (keyword in keywords) {
+            val regex = Regex(keyword, RegexOption.IGNORE_CASE)
+            regex.findAll(text).forEach { match ->
+                spannable.setSpan(
+                    ForegroundColorSpan(Color.parseColor("#2E7D32")), // 綠色
+                    match.range.first,
+                    match.range.last + 1,
+                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
             }
         }
-
         return spannable
     }
 
-
+    companion object {
+        fun newInstance(content: String, imageUrl: String?): ResultBottomSheetFragment {
+            val fragment = ResultBottomSheetFragment()
+            val args = Bundle()
+            args.putString("content", content)
+            args.putString("imageUrl", imageUrl)
+            fragment.arguments = args
+            return fragment
+        }
+    }
 }
